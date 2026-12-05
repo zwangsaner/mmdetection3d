@@ -42,7 +42,8 @@ class QuickCumsumCuda(torch.autograd.Function):
         interval_starts = torch.where(kept)[0].int()
         interval_lengths = torch.zeros_like(interval_starts)
         interval_lengths[:-1] = interval_starts[1:] - interval_starts[:-1]
-        interval_lengths[-1] = x.shape[0] - interval_starts[-1]
+        if interval_starts.numel():
+            interval_lengths[-1] = x.shape[0] - interval_starts[-1]
         geom_feats = geom_feats.int()
 
         out = bev_pool_ext.bev_pool_forward(

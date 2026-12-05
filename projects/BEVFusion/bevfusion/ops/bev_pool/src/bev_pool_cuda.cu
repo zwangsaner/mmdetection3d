@@ -1,3 +1,4 @@
+#include <c10/cuda/CUDAStream.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -85,14 +86,18 @@ __global__ void bev_pool_grad_kernel(int b, int d, int h, int w, int n, int c, i
 
 void bev_pool(int b, int d, int h, int w, int n, int c, int n_intervals, const float* x,
   const int* geom_feats, const int* interval_starts, const int* interval_lengths, float* out) {
-  bev_pool_kernel<<<(int)ceil(((double)n_intervals * c / 256)), 256>>>(
+  if (n_intervals == 0 || c == 0) return;
+  cudaStream_t stream = c10::cuda::getCurrentCUDAStream();
+  bev_pool_kernel<<<(int)ceil(((double)n_intervals * c / 256)), 256, 0, stream>>>(
     b, d, h, w, n, c, n_intervals, x, geom_feats, interval_starts, interval_lengths, out
   );
 }
 
 void bev_pool_grad(int b, int d, int h, int w, int n, int c, int n_intervals, const float* out_grad,
   const int* geom_feats, const int* interval_starts, const int* interval_lengths, float* x_grad) {
-  bev_pool_grad_kernel<<<(int)ceil(((double)n_intervals * c / 256)), 256>>>(
+  if (n_intervals == 0 || c == 0) return;
+  cudaStream_t stream = c10::cuda::getCurrentCUDAStream();
+  bev_pool_grad_kernel<<<(int)ceil(((double)n_intervals * c / 256)), 256, 0, stream>>>(
     b, d, h, w, n, c, n_intervals, out_grad, geom_feats, interval_starts, interval_lengths, x_grad
   );
 }
