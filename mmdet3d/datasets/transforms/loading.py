@@ -1,6 +1,8 @@
 # Copyright (c) OpenMMLab. All rights reserved.
 import copy
+from io import BytesIO
 from typing import List, Optional, Union
+from urllib.parse import urlsplit
 
 import mmcv
 import mmengine
@@ -13,6 +15,25 @@ from mmengine.fileio import get
 from mmdet3d.registry import TRANSFORMS
 from mmdet3d.structures.bbox_3d import get_box_type
 from mmdet3d.structures.points import BasePoints, get_points_type
+
+
+def _read_points(filename: str, backend_args: Optional[dict]) -> np.ndarray:
+    """Read raw float32 points or a NumPy array through the file backend."""
+    path = str(filename)
+    if '://' in path:
+        path = urlsplit(path).path
+    is_npy = path.lower().endswith('.npy')
+    try:
+        pts_bytes = get(filename, backend_args=backend_args)
+    except ConnectionError:
+        mmengine.check_file_exist(filename)
+        if is_npy:
+            return np.load(filename, allow_pickle=False)
+        return np.fromfile(filename, dtype=np.float32)
+
+    if is_npy:
+        return np.load(BytesIO(pts_bytes), allow_pickle=False)
+    return np.frombuffer(pts_bytes, dtype=np.float32)
 
 
 @TRANSFORMS.register_module()
@@ -360,16 +381,7 @@ class LoadPointsFromMultiSweeps(BaseTransform):
         Returns:
             np.ndarray: An array containing point clouds data.
         """
-        try:
-            pts_bytes = get(pts_filename, backend_args=self.backend_args)
-            points = np.frombuffer(pts_bytes, dtype=np.float32)
-        except ConnectionError:
-            mmengine.check_file_exist(pts_filename)
-            if pts_filename.endswith('.npy'):
-                points = np.load(pts_filename)
-            else:
-                points = np.fromfile(pts_filename, dtype=np.float32)
-        return points
+        return _read_points(pts_filename, self.backend_args)
 
     def _remove_close(self,
                       points: Union[np.ndarray, BasePoints],
@@ -440,9 +452,9 @@ class LoadPointsFromMultiSweeps(BaseTransform):
                 # bc-breaking: Timestamp has divided 1e6 in pkl infos.
                 sweep_ts = sweep['timestamp']
                 lidar2sensor = np.array(sweep['lidar_points']['lidar2sensor'])
-                points_sweep[:, :
-                             3] = points_sweep[:, :3] @ lidar2sensor[:3, :3]
-                points_sweep[:, :3] -= lidar2sensor[:3, 3]
+                # Invert the keyframe-to-sweep pose for row-vector points.
+                centered = points_sweep[:, :3] - lidar2sensor[:3, 3]
+                points_sweep[:, :3] = centered @ lidar2sensor[:3, :3]
                 points_sweep[:, 4] = ts - sweep_ts
                 points_sweep = points.new_point(points_sweep)
                 sweep_points_list.append(points_sweep)
@@ -618,17 +630,7 @@ class LoadPointsFromFile(BaseTransform):
         Returns:
             np.ndarray: An array containing point clouds data.
         """
-        try:
-            pts_bytes = get(pts_filename, backend_args=self.backend_args)
-            points = np.frombuffer(pts_bytes, dtype=np.float32)
-        except ConnectionError:
-            mmengine.check_file_exist(pts_filename)
-            if pts_filename.endswith('.npy'):
-                points = np.load(pts_filename)
-            else:
-                points = np.fromfile(pts_filename, dtype=np.float32)
-
-        return points
+        return _read_points(pts_filename, self.backend_args)
 
     def transform(self, results: dict) -> dict:
         """Method to load points data from file.

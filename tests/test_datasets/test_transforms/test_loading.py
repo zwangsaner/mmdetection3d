@@ -1,13 +1,17 @@
 # Copyright (c) OpenMMLab. All rights reserved.
 import unittest
+from io import BytesIO
+from unittest.mock import patch
 
 import numpy as np
+import pytest
 import torch
 from mmengine.testing import assert_allclose
 
 from mmdet3d.datasets.transforms import PointSegClassMapping
 from mmdet3d.datasets.transforms.loading import (LoadAnnotations3D,
-                                                 LoadPointsFromFile)
+                                                 LoadPointsFromFile,
+                                                 LoadPointsFromMultiSweeps)
 from mmdet3d.structures import DepthPoints, LiDARPoints
 from mmdet3d.testing import create_dummy_data_info
 
@@ -48,6 +52,42 @@ class TestLoadPointsFromFile(unittest.TestCase):
         self.assertIn('shift_height=True', repr_str)
         self.assertIn('use_color=False', repr_str)
         self.assertIn('load_dim=4', repr_str)
+
+    def test_numpy_points_from_backend(self):
+        points = np.arange(8, dtype=np.float32).reshape(2, 4)
+        buffer = BytesIO()
+        np.save(buffer, points)
+        loader = LoadPointsFromFile(coord_type='LIDAR', load_dim=4, use_dim=4)
+        path = 'https://example.org/points.npy?version=2'
+        data = dict(lidar_points=dict(lidar_path=path))
+        with patch(
+                'mmdet3d.datasets.transforms.loading.get',
+                return_value=buffer.getvalue()) as get_points:
+            result = loader(data)
+        get_points.assert_called_once_with(path, backend_args=None)
+        np.testing.assert_array_equal(result['points'].tensor.numpy(), points)
+
+
+@pytest.mark.parametrize('suffix', ['.bin', '.npy'])
+def test_multisweep_inverse_pose(tmp_path, suffix):
+    # The v2 pose maps keyframe column vectors into the sweep frame.
+    pose = np.array([[0, -1, 0, 1], [1, 0, 0, 2], [0, 0, 1, 1], [0, 0, 0, 1]])
+    points = np.array([[0, 6, 1, 0.25, 8], [-1, -1, 2, 0.75, 9]],
+                      dtype=np.float32)
+    path = tmp_path / ('sweep' + suffix)
+    if suffix == '.npy':
+        np.save(path, points)
+    else:
+        points.tofile(path)
+    keyframe = LiDARPoints([[8, 7, 6, 0.5, 12]], points_dim=5)
+    sweep = dict(
+        timestamp=1.5,
+        lidar_points=dict(lidar_path=str(path), lidar2sensor=pose))
+    loader = LoadPointsFromMultiSweeps(sweeps_num=1, load_dim=5, use_dim=5)
+    result = loader(dict(points=keyframe, timestamp=2., lidar_sweeps=[sweep]))
+    np.testing.assert_allclose(
+        result['points'].tensor.numpy(),
+        [[8, 7, 6, 0.5, 0], [4, 1, 0, 0.25, 0.5], [-3, 2, 1, 0.75, 0.5]])
 
 
 class TestLoadAnnotations3D(unittest.TestCase):
