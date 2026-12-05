@@ -3,6 +3,7 @@ from unittest import TestCase
 
 import pytest
 import torch
+from mmengine.dataset import default_collate
 
 from mmdet3d.models.data_preprocessors import Det3DDataPreprocessor
 from mmdet3d.structures import Det3DDataSample, PointData
@@ -29,6 +30,19 @@ class TestDet3DDataPreprocessor(TestCase):
         # bgr2rgb and rgb2bgr cannot be set to True at the same time
         with self.assertRaises(AssertionError):
             Det3DDataPreprocessor(bgr_to_rgb=True, rgb_to_bgr=True)
+
+    def test_default_collate_pad_shape(self):
+        processor = Det3DDataPreprocessor(pad_size_divisor=32)
+        batch = [
+            dict(
+                inputs=dict(img=torch.zeros(3, 33, 65)),
+                data_samples=Det3DDataSample()) for _ in range(2)
+        ]
+        result = processor(default_collate(batch))
+        self.assertEqual(result['inputs']['imgs'].shape, (2, 3, 64, 96))
+        for sample in result['data_samples']:
+            self.assertEqual(sample.pad_shape, (64, 96))
+            self.assertEqual(sample.batch_input_shape, (64, 96))
 
     def test_forward(self):
         processor = Det3DDataPreprocessor(mean=[0, 0, 0], std=[1, 1, 1])
