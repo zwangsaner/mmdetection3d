@@ -62,13 +62,14 @@ class CBGSDataset:
         self._fully_initialized = True
 
     def _get_sample_indices(self, dataset: BaseDataset) -> List[int]:
-        """Load sample indices according to ann_file.
+        """Balance the classes present in the dataset.
 
         Args:
             dataset (:obj:`BaseDataset`): The dataset.
 
         Returns:
-            List[dict]: List of indices after class sampling.
+            List[int]: Sampled indices, or an empty list if no sample has a
+            configured class.
         """
         classes = self.metainfo['classes']
         cat2id = {name: i for i, name in enumerate(classes)}
@@ -80,6 +81,12 @@ class CBGSDataset:
                     # Filter categories that do not need to be cared.
                     # -1 indicates dontcare in MMDet3D.
                     class_sample_idxs[cat_id].append(idx)
+        class_sample_idxs = {
+            cat_id: indices
+            for cat_id, indices in class_sample_idxs.items() if indices
+        }
+        if not class_sample_idxs:
+            return []
         duplicated_samples = sum(
             [len(v) for _, v in class_sample_idxs.items()])
         class_distribution = {
@@ -89,7 +96,7 @@ class CBGSDataset:
 
         sample_indices = []
 
-        frac = 1.0 / len(classes)
+        frac = 1.0 / len(class_sample_idxs)
         ratios = [frac / v for v in class_distribution.values()]
         for cls_inds, ratio in zip(list(class_sample_idxs.values()), ratios):
             sample_indices += np.random.choice(cls_inds,

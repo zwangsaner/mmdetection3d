@@ -45,7 +45,7 @@ class CustomDataset(NuScenesDataset):
 
 class TestCBGSDataset:
 
-    def setup(self):
+    def setup_method(self):
         dataset = NuScenesDataset
         self.dataset = dataset(
             data_root=osp.join(osp.dirname(__file__), '../data/nuscenes'),
@@ -100,6 +100,15 @@ class TestCBGSDataset:
 
     def test_metainfo(self):
         assert self.cbgs_datasets.metainfo == self.dataset.metainfo
+
+    def test_sample_only_present_classes(self, monkeypatch):
+        cat_ids = [{-1, 0}, {9}]
+        monkeypatch.setattr(self.dataset, 'get_cat_ids', cat_ids.__getitem__)
+        assert CBGSDataset(self.dataset).sample_indices == [0, 1]
+
+    def test_no_labeled_samples(self, monkeypatch):
+        monkeypatch.setattr(self.dataset, 'get_cat_ids', lambda idx: {-1})
+        assert len(CBGSDataset(self.dataset)) == 0
 
     def test_length(self):
         assert len(self.cbgs_datasets) == len(self.sample_indices)
